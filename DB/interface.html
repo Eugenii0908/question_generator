@@ -424,6 +424,7 @@
     <script>
         let historyCache = [];
         let isGenerating = false;
+        let uploadVersion = 0;
 
         // --- ФОРМАТИРОВАНИЕ ДАТЫ ---
         function formatDate(dateString) {
@@ -512,54 +513,65 @@
         }
 
         // --- ЗАГРУЗКА ФАЙЛА (PDF или DOCX) ---
+        function invalidateUpload() {
+            uploadVersion += 1;
+            document.getElementById('uploadStatus').textContent = '';
+        }
+
+        document.getElementById('text').addEventListener('input', invalidateUpload);
+
         async function uploadFile(event) {
-            const file = event.target.files[0];
+            const input = event.target;
+            const file = input.files[0];
             if (!file) return;
 
+            input.value = '';
+            const version = ++uploadVersion;
             const statusSpan = document.getElementById('uploadStatus');
             const textArea = document.getElementById('text');
 
-            statusSpan.innerHTML = "Чтение файла... ⏳";
+            statusSpan.textContent = "Чтение файла... ⏳";
             statusSpan.style.color = "var(--primary)";
 
             const formData = new FormData();
             formData.append("file", file);
 
             try {
-                // Стучимся в единый эндпоинт /files
                 const response = await fetch('/files', {
                     method: 'POST',
                     body: formData
                 });
 
-                const data = await response.json();
+                const data = await response.json().catch(() => null);
+                if (version !== uploadVersion) return;
 
-                if (response.ok) {
-                    textArea.value = data.text;
-                    statusSpan.innerHTML = `✅ Успешно (${data.text.length} символов)`;
-                    statusSpan.style.color = "var(--success)";
-                } else {
-                    let errorMsg = typeof data.detail === 'string' ? data.detail : "Ошибка чтения";
-                    statusSpan.innerHTML = `❌ ${errorMsg}`;
+                if (!response.ok || typeof data?.text !== 'string') {
+                    statusSpan.textContent = typeof data?.detail === 'string'
+                        ? `❌ ${data.detail}`
+                        : '❌ Не удалось прочитать файл.';
                     statusSpan.style.color = "var(--danger)";
+                    return;
                 }
+
+                textArea.value = data.text;
+                statusSpan.textContent = '✅ Текст загружен.';
+                statusSpan.style.color = "var(--success)";
             } catch (error) {
-                statusSpan.innerHTML = `❌ Ошибка сети`;
+                if (version !== uploadVersion) return;
+                statusSpan.textContent = '❌ Ошибка сети при загрузке файла.';
                 statusSpan.style.color = "var(--danger)";
-            } finally {
-                event.target.value = ''; // Очищаем инпут
             }
         }
 
         // --- ОЧИСТКА ПОЛЕЙ ---
         function clearForm() {
+            invalidateUpload();
             document.getElementById('name').value = '';
             document.getElementById('text').value = '';
             document.getElementById('num_questions').value = '3';
             document.getElementById('status').innerHTML = '';
             document.getElementById('status').className = '';
             document.getElementById('result').style.display = 'none';
-            document.getElementById('uploadStatus').innerHTML = '';
             document.getElementById('name').focus();
         }
 
@@ -643,13 +655,19 @@
                         div.onclick = () => openModal(index);
                         div.innerHTML = `
                         <div class="history-info">
-                            <h4>${item.name}</h4>
-                            <p>Дата: ${formatDate(item.date)}</p> 
+                            <h4></h4>
+                            <p></p>
                         </div>
                         <div class="history-actions">
-                            <button class="btn-danger" onclick="event.stopPropagation(); deleteRequest('${item.name}')">Удалить</button>
+                            <button type="button" class="btn-danger">Удалить</button>
                         </div>
                     `;
+                        div.querySelector('h4').textContent = item.name;
+                        div.querySelector('p').textContent = `Дата: ${formatDate(item.date)}`;
+                        div.querySelector('.btn-danger').addEventListener('click', event => {
+                            event.stopPropagation();
+                            deleteRequest(item.id, item.name);
+                        });
                         listDiv.appendChild(div);
                     });
                 } else {
@@ -660,13 +678,19 @@
             }
         }
 
-        async function deleteRequest(name) {
+        async function deleteRequest(id, name) {
             if (!confirm(`Вы уверены, что хотите удалить набор "${name}"?`)) return;
             try {
-                const response = await fetch(`/request/${encodeURIComponent(name)}`, { method: 'DELETE' });
-                if (response.ok) loadHistory();
-                else alert(`Ошибка при удалении`);
-            } catch (error) { alert(`Ошибка сети: ${error.message}`); }
+                const response = await fetch(`/request/${id}`, { method: 'DELETE' });
+                if (!response.ok) {
+                    const data = await response.json().catch(() => null);
+                    alert(typeof data?.detail === 'string' ? data.detail : 'Не удалось удалить набор.');
+                    return;
+                }
+                await loadHistory();
+            } catch (error) {
+                alert('Ошибка сети при удалении набора.');
+            }
         }
 
         function openModal(index) {

@@ -18,7 +18,7 @@ class requests_data_out(requests_data):
     id: int
     model_config = ConfigDict(from_attributes=True) 
 
-engine = create_engine('sqlite:////app/data/requests.db')
+engine = create_engine("sqlite:///data/requests.db")
 
 Base = declarative_base()
 
@@ -78,10 +78,10 @@ def all_request_get():
             )
 
 # Получение объекта
-def request_get(name: str):
+def request_get(request_id: int):
     with Session() as session:
         try:
-            request = session.query(requests_orm).filter(requests_orm.name == name).first()
+            request = session.get(requests_orm, request_id)
             if request == None:
                 raise HTTPException(
                 status_code=404, 
@@ -97,10 +97,10 @@ def request_get(name: str):
             )
 
 # Удаление объекта
-def request_delete(name: str):
+def request_delete(request_id: int):
     with Session() as session:
         try:
-            request = session.query(requests_orm).filter(requests_orm.name == name).first()
+            request = session.get(requests_orm, request_id)
             if request == None:
                 raise HTTPException(
                 status_code=404, 
